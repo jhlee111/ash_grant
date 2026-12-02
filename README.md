@@ -19,6 +19,7 @@ Permissions resolve to native Ash filters and policy checks, with deny-wins sema
 - **Argument-based scopes** with `resolve_argument` — multi-hop authorization via action arguments populated from the resource's own relationships, with lazy loading
 - **Field groups** — column-level read access with inheritance and masking; `deny_fields_by_default` hides every field no granted group names
 - **Instance permissions** — per-record sharing with optional scope conditions
+- **Permission ceiling** — cap an API key or other credential with `ceiling/2`; access is the intersection of the grants and the ceiling
 - **Deny-wins evaluation** — deny rules always override allows, across type (`post:*:...`) and instance (`post:<id>:...`) grants
 
 **UI Integration:**
@@ -49,7 +50,7 @@ Without Igniter, add `ash_grant` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:ash_grant, "~> 0.22"}
+    {:ash_grant, "~> 0.23"}
   ]
 end
 ```

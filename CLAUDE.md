@@ -23,7 +23,7 @@ the 1.20.4 / OTP 28 pin, both on the committed lock; format and credo run on the
 leg only. Keep the pin leg in step with `.tool-versions`. Develop on the pin; treat
 1.18.4 as the supported floor, not as the reference build.
 
-`ci.yml` also runs an **exact Ash floor** job (`ASH_VERSION="=3.33.4"`, see
+`ci.yml` also runs an **exact Ash floor** job (`ASH_VERSION="=3.33.11"`, see
 `ash_version/1` in `mix.exs`; a bare version means `~>`). Branch protection requires a
 single check named `Test`, which is an aggregate job in `ci.yml`: a job is required
 when it is in that job's `needs`. The floor job is not in `needs` yet (the Ash floor
@@ -194,7 +194,7 @@ Tests require PostgreSQL. The test alias auto-runs `ecto.create` and `ecto.migra
 
 ## Dependencies
 
-- **Runtime**: `ash ~> 3.33 and >= 3.33.4`, `spark ~> 2.0` (the Ash floor is a security floor — everything below 3.33.4 has published advisories; see the v0.21.0 CHANGELOG entry for the precedent. 3.33.4 is the first release with the fix for CVE-2026-86338, which the field policies AshGrant generates were exposed to). `mix hex.audit` is the only command that reports advisories in the committed lock — `mix deps.get` stays silent
+- **Runtime**: `ash ~> 3.33 and >= 3.33.11`, `spark ~> 2.0` (the Ash floor is a security floor, raised only when AshGrant's own guarantees depend on an Ash fix; see the v0.21.0 CHANGELOG entry for the precedent. 3.33.4 fixed CVE-2026-86338, which the field policies AshGrant generates were exposed to; 3.33.11 fixed EEF-CVE-2026-93477, which let bulk update/destroy input set the private arguments `resolve_argument` injects). `mix hex.audit` is the only command that reports advisories in the committed lock — `mix deps.get` stays silent
 - **Test only**: `ash_postgres`, `postgrex`, `simple_sat`
 
 ## Git Workflow
