@@ -253,6 +253,10 @@ end
   field, and it comes back `%Ash.ForbiddenField{}` instead of a masked
   value. Declare the masking group *before* the overlapping group (or use
   non-overlapping fields). A compile-time warning flags this (#130).
+  The exception is a field owned by a group the masking group inherits,
+  directly or through a chain: a grant naming the masking group passes
+  the owner's field policy, so the field is visible and masked, and no
+  warning is reported.
 - **Not inherited.** Masking attaches to the group that declared it. A
   child group inheriting from a masked parent does *not* inherit the
   masking. An actor at the higher-level group sees raw values.
