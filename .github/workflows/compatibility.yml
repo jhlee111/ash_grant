@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       ash_version:
-        description: "Ash version (blank=latest, 'main'=git main, '3.11'=~> 3.11, '=3.33.4'=exact)"
+        description: "Ash version (blank=latest, 'main'=git main, '3.11'=~> 3.11, '=3.33.11'=exact)"
         required: false
         default: ""
       spark_version:
@@ -84,7 +84,7 @@ jobs:
 
   # Test with minimum supported Ash version (floor)
   floor:
-    name: Ash Floor (3.33.4)
+    name: Ash Floor (3.33.11)
     timeout-minutes: 30
     # Also runs on a blank workflow_dispatch. Schedule-only meant this job
     # could not be exercised on demand, which is how it stayed broken from
@@ -118,23 +118,23 @@ jobs:
       # deps.unlock is required: the committed mix.lock pins an ash_postgres
       # that depends on a much newer Ash, so resolving the floor against the
       # lock is unsatisfiable and `mix deps.get` fails before it starts.
-      # "=3.33.4" means exactly 3.33.4 (see ash_version/1 in mix.exs). A bare
-      # "3.33.4" becomes "~> 3.33.4", which resolves the newest 3.33.x patch:
-      # until this was fixed, the job tested 3.33.11 and never the floor.
+      # "=3.33.11" means exactly 3.33.11 (see ash_version/1 in mix.exs). A bare
+      # "3.33.11" becomes "~> 3.33.11", which resolves the newest 3.33.x patch
+      # instead of the floor.
       - name: Fetch deps with Ash floor version
         run: mix deps.unlock --all && mix deps.get
         env:
-          ASH_VERSION: "=3.33.4"
+          ASH_VERSION: "=3.33.11"
 
       - name: Compile
         run: mix compile --warnings-as-errors
         env:
-          ASH_VERSION: "=3.33.4"
+          ASH_VERSION: "=3.33.11"
 
       - name: Test
         run: mix test
         env:
-          ASH_VERSION: "=3.33.4"
+          ASH_VERSION: "=3.33.11"
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/ash_grant_test
 
   # Manual: test against specific Ash version or main branch

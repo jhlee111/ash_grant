@@ -109,7 +109,7 @@ jobs:
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/ash_grant_test
 
-  # The declared Ash floor, exactly: "=3.33.4" means == 3.33.4 (see
+  # The declared Ash floor, exactly: "=3.33.11" means == 3.33.11 (see
   # ash_version/1 in mix.exs). Resolved without the lock, because the committed
   # mix.lock pins an ash_postgres that needs a newer Ash. Keep ASH_VERSION in
   # step with the `ash` requirement in mix.exs.
@@ -118,12 +118,12 @@ jobs:
   # TableManager race fixed only in Ash 3.37.1, so this job can flake. Add it
   # to `needs` once it has been reliably green.
   floor:
-    name: Ash floor (=3.33.4, Elixir 1.18.4 / OTP 27)
+    name: Ash floor (=3.33.11, Elixir 1.18.4 / OTP 27)
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     env:
-      ASH_VERSION: "=3.33.4"
+      ASH_VERSION: "=3.33.11"
 
     services:
       postgres:

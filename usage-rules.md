@@ -279,17 +279,26 @@ AshGrant generates policy checks, but Ash must be told to enforce them.
 
 | Option                 | Type              | Required | Default | Description                                                  |
 |------------------------|-------------------|----------|---------|--------------------------------------------------------------|
-| `resolver`             | module or fun/2   | Yes      | —       | Resolves permissions for actors                              |
+| `resolver`             | module or fun/2   | No*      | —       | Resolves permissions for actors                              |
 | `default_policies`     | bool/atom         | No       | `false` | `true`, `:all`, `:read`, or `:write`                           |
 | `default_field_policies`| boolean          | No       | `false` | Auto-generate `field_policies` from `field_group` definitions|
+| `deny_fields_by_default`| boolean          | No       | `false` | Show a field only when a granted field group contains it     |
 | `resource_name`        | string            | No       | derived | Override resource name for permission matching               |
-| `instance_key`         | atom              | No       | `:id`   | Field to match instance permission IDs against               |
+| `instance_key`         | atom              | No       | primary key | Field to match instance permission IDs against           |
+
+\* A resolver must come from somewhere: the resource, its domain (`AshGrant.Domain`), or
+`config :ash_grant, resolver: MyApp.PermissionResolver`, in that order. With none, a
+compile warning is reported and the request raises.
+
+`default_field_policies` can also be set app-wide with
+`config :ash_grant, default_field_policies: true`. `deny_fields_by_default` resolves
+resource > domain > `config :ash_grant` > `false`.
 
 `resource_name` defaults to the last segment of the module name, lowercased
 (e.g., `MyApp.Blog.Post` becomes `"post"`).
 
-`instance_key` changes which field instance IDs are matched against. By default,
-`"feed:feed_abc:read:"` generates `WHERE id IN ('feed_abc')`. With
+`instance_key` changes which field instance IDs are matched against. By default it is
+the resource's primary key, so `"feed:feed_abc:read:"` generates `WHERE id IN ('feed_abc')`. With
 `instance_key :feed_id`, it generates `WHERE feed_id IN ('feed_abc')`.
 
 ### `scope_through` entity
@@ -474,6 +483,25 @@ scope :own, expr(author_id == ^actor(:id))
 scope :own_draft, [:own], expr(status == :draft)
 # Effective filter: author_id == ^actor(:id) AND status == :draft
 ```
+
+### DO: Declare shared scopes once in a scope registry
+
+```elixir
+defmodule MyApp.GlobalScopes do
+  use AshGrant.ScopeRegistry
+
+  scopes do
+    scope :always, true
+    scope :own, expr(author_id == ^actor(:id))
+  end
+end
+
+# config/config.exs
+config :ash_grant, scope_registry: MyApp.GlobalScopes
+```
+
+Every resource that uses `AshGrant` sees these scopes. A scope declared closer to the
+resource wins: resource > domain > registry.
 
 ## Check Types
 
@@ -707,6 +735,37 @@ end
 
 Always return an empty list `[]` for unauthenticated or unknown actors.
 
+### DO: Cap a credential's access with `ceiling/2`
+
+An API key or similar credential that should never exceed its own permissions is a
+ceiling, not extra grants. Return its permission list from the optional `ceiling/2`
+callback; AshGrant evaluates the grants and the ceiling separately and allows only what
+both allow (a deny in either wins).
+
+```elixir
+@impl true
+def ceiling(%{__metadata__: %{api_key: %{permissions: permissions}}}, _context),
+  do: permissions
+
+def ceiling(_actor, _context), do: nil   # nil = no ceiling; [] = deny everything
+```
+
+```elixir
+# DON'T — appending the key's permissions to the grants widens access (a union)
+def resolve(actor, ctx), do: user_permissions(actor) ++ api_key_permissions(actor)
+```
+
+A function resolver has no ceiling.
+
+### DO: Configure one resolver app-wide when every resource shares it
+
+```elixir
+# config/config.exs
+config :ash_grant, resolver: MyApp.PermissionResolver
+```
+
+Precedence is resource > domain > app config.
+
 ## Default Policies
 
 `default_policies` controls automatic policy generation:
@@ -868,6 +927,32 @@ all of the parent's fields plus its own:
 If an actor's permission uses the 4-part format (no field_group), all fields
 are visible. The 5th part only restricts when explicitly present.
 
+### DO: Use `deny_fields_by_default` when field visibility must be an allow-list
+
+```elixir
+ash_grant do
+  resolver MyApp.PermissionResolver
+  default_field_policies true
+  deny_fields_by_default true
+
+  field_group :public, [:name, :department]
+  field_group :sensitive, [:phone, :address], inherits: [:public]
+end
+```
+
+With it on, a 4-part grant still authorizes the row but opens no field group, and a
+field outside every `field_group` is `%Ash.ForbiddenField{}` for every actor. It
+requires `default_field_policies true`, and a resource that sets it with no
+`field_group` fails to compile.
+
+```elixir
+# DON'T — under deny_fields_by_default this grant authorizes the rows but opens no field group
+"employee:*:read:always"
+
+# DO — name the group the actor may see
+"employee:*:read:always:public"
+```
+
 ## Debugging
 
 ### `AshGrant.explain/4`
@@ -1005,14 +1090,14 @@ end
 
 ### Using `exists()` scopes without a data layer
 
-The DB query fallback requires a data layer (e.g., AshPostgres). For resources
-without a data layer, `exists()` conditions are replaced with `true` during
-in-memory evaluation. Use `write:` to provide a direct-field expression:
+The DB query fallback requires a data layer (e.g., AshPostgres). On a resource
+without one, a write whose scope references a relationship cannot be checked
+against the persisted row, so `AshGrant.Check` logs a warning and denies it.
+Give such a resource a scope on its own fields:
 
 ```elixir
-# For resources WITHOUT a data layer, use write: to provide an alternative
-scope :same_org, expr(exists(org.users, id == ^actor(:id))),
-  write: expr(org_id == ^actor(:org_id))
+# For resources WITHOUT a data layer, scope on a direct field
+scope :same_org, expr(org_id == ^actor(:org_id))
 ```
 
 ### Expecting a policy test to decide a `fragment()` or `exists()` scope

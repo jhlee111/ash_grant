@@ -1,7 +1,7 @@
 defmodule AshGrant.MixProject do
   use Mix.Project
 
-  @version "0.22.0"
+  @version "0.23.0"
   @source_url "https://github.com/jhlee111/ash_grant"
 
   def project do
@@ -35,8 +35,9 @@ defmodule AshGrant.MixProject do
   defp deps do
     [
       {:igniter, "~> 0.6", optional: true},
-      # Security floor: every Ash below 3.33.4 has published advisories.
-      {:ash, ash_version("~> 3.33 and >= 3.33.4")},
+      # Security floor: below 3.33.11, Ash lets user input set private action
+      # arguments on bulk paths (EEF-CVE-2026-93477), defeating resolve_argument.
+      {:ash, ash_version("~> 3.33 and >= 3.33.11")},
       {:spark, spark_version("~> 2.0")},
       {:yaml_elixir, "~> 2.9", optional: true},
 
@@ -106,8 +107,8 @@ defmodule AshGrant.MixProject do
 
   # ASH_VERSION / SPARK_VERSION (CI's Compatibility workflow sets these):
   #   "3.33"    -> "~> 3.33" (newest 3.x at or above 3.33)
-  #   "=3.33.4" -> "== 3.33.4" (exactly that release, for the floor job:
-  #                "~> 3.33.4" would resolve the newest 3.33.x patch instead)
+  #   "=3.33.11" -> "== 3.33.11" (exactly that release, for the floor job:
+  #                "~> 3.33.11" would resolve the newest 3.33.x patch instead)
   defp ash_version(default_version) do
     case System.get_env("ASH_VERSION") do
       nil -> default_version
