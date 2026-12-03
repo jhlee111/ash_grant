@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-02
+
 ### Fixed
 
 - **No false dead-masking warning when the masking group inherits the field's owner.** 0.23.0 added a compile warning for a `field_group` that masks a field an earlier group owns, because the field's policy checks the owning group and an actor holding only the masking group gets `%Ash.ForbiddenField{}` ([#130](https://github.com/jhlee111/ash_grant/issues/130)). The warning also fired when the masking group inherits the owning group, directly or through a chain (`field_group :view, [...], inherits: [:email_only], mask: [:email]`). There a grant naming `:view` passes `:email_only`'s field policy, so the field is visible and masked; the warning was wrong, and it failed builds that compile with `--warnings-as-errors`. It is now reported only when the owner is a group the masking group does not inherit.
