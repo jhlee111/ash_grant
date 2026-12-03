@@ -87,6 +87,7 @@ defmodule AshGrant.Transformers.AddFieldPolicies do
     # and aggregates in field policies.
     valid_fields = valid_field_policy_targets(dsl_state)
     resource = Transformer.get_persisted(dsl_state, :module)
+    owners = field_owners(field_groups, valid_fields)
 
     {dsl_state, grouped} =
       Enum.reduce(field_groups, {dsl_state, MapSet.new()}, fn fg, {acc, seen} ->
@@ -95,7 +96,7 @@ defmodule AshGrant.Transformers.AddFieldPolicies do
         unique_fields = Enum.reject(all_fields, &MapSet.member?(seen, &1))
         new_seen = MapSet.union(seen, MapSet.new(all_fields))
 
-        warn_if_masking_dead(fg, unique_fields, resource)
+        warn_if_masking_dead(fg, unique_fields, owners, field_groups, resource)
 
         if unique_fields != [] do
           field_policy = build_field_policy(fg.name, unique_fields)
@@ -140,11 +141,21 @@ defmodule AshGrant.Transformers.AddFieldPolicies do
   end
 
   # A field_group whose masked fields were claimed by an earlier group (deduped
-  # away) silently loses masking: ApplyMasking only masks fields the group owns,
-  # so the field comes back %Ash.ForbiddenField{} instead of a masked value.
-  # Warn so dead masking isn't mistaken for a missing grant (#130).
-  defp warn_if_masking_dead(fg, unique_fields, resource) do
-    dead = Enum.reject(fg.mask || [], &(&1 in unique_fields))
+  # away) can silently lose masking: the field's policy checks the owning group,
+  # so an actor holding only the masking group gets %Ash.ForbiddenField{} instead
+  # of a masked value. Warn so dead masking isn't mistaken for a missing grant
+  # (#130).
+  #
+  # Not when the owner is a group the masking group inherits (directly or not):
+  # a grant naming a group passes the field policy of every group it inherits
+  # toward (`Evaluator.field_group_grants/6`), so the field is visible and masked.
+  defp warn_if_masking_dead(fg, unique_fields, owners, field_groups, resource) do
+    ancestors = ancestors(fg, field_groups)
+
+    dead =
+      Enum.reject(fg.mask || [], fn field ->
+        field in unique_fields or MapSet.member?(ancestors, Map.get(owners, field))
+      end)
 
     if dead != [] do
       IO.warn(
@@ -158,6 +169,38 @@ defmodule AshGrant.Transformers.AddFieldPolicies do
         """,
         []
       )
+    end
+  end
+
+  # The group whose field policy covers each field: the first group in DSL order
+  # that lists it, as in the dedup above.
+  defp field_owners(field_groups, valid_fields) do
+    Enum.reduce(field_groups, %{}, fn fg, acc ->
+      (fg.fields || [])
+      |> Enum.filter(&(&1 in valid_fields))
+      |> Enum.reduce(acc, &Map.put_new(&2, &1, fg.name))
+    end)
+  end
+
+  # Every group `fg` inherits from, transitively. Guards against cycles.
+  defp ancestors(fg, field_groups) do
+    by_name = Map.new(field_groups, &{&1.name, &1})
+    collect_ancestors(fg.inherits || [], by_name, MapSet.new())
+  end
+
+  defp collect_ancestors([], _by_name, seen), do: seen
+
+  defp collect_ancestors([name | rest], by_name, seen) do
+    if MapSet.member?(seen, name) do
+      collect_ancestors(rest, by_name, seen)
+    else
+      parents =
+        case Map.get(by_name, name) do
+          nil -> []
+          parent -> parent.inherits || []
+        end
+
+      collect_ancestors(parents ++ rest, by_name, MapSet.put(seen, name))
     end
   end
 
