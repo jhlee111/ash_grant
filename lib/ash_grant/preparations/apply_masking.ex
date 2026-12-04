@@ -11,7 +11,11 @@ defmodule AshGrant.Preparations.ApplyMasking do
 
   ## How It Works
 
-  1. The preparation adds an `after_action` hook to the query
+  1. The preparation resolves the actor's grants once. It adds an `after_action` hook
+     only when one of the field groups those grants open masks a field. Otherwise the
+     query is returned unchanged: an `after_action` hook on the primary read stops Ash
+     from updating the resource atomically, so a resource with a mask would otherwise
+     lose atomic updates for every actor, `authorize?: false` included (#233)
   2. After records are fetched (but before field restriction), the hook:
      - Resolves the actor's field groups on each record, from RBAC and instance grants.
        A grant's groups unmask a field only on a record where its scope holds;
@@ -25,19 +29,33 @@ defmodule AshGrant.Preparations.ApplyMasking do
 
   @impl true
   def prepare(query, _opts, _context) do
-    Ash.Query.after_action(query, fn query, results ->
-      {:ok, apply_masking(results, query)}
-    end)
-  end
-
-  defp apply_masking(results, query) when is_list(results) do
     actor = query.context[:private][:actor]
     resource = query.resource
 
-    if actor == nil or results == [] or not masks_any_field?(resource) do
-      results
+    if actor == nil or not masks_any_field?(resource) do
+      query
     else
-      mask_records(results, actor, resource, query)
+      add_masking(query, actor, resource)
+    end
+  end
+
+  defp add_masking(query, actor, resource) do
+    context = %{actor: actor, resource: resource, action: query.action, tenant: query.tenant}
+    resolver = AshGrant.Info.resolver(resource)
+    grants = resolve_permissions(resolver, actor, context)
+    match = match_context(resource, query, actor)
+
+    group_sets =
+      resolver
+      |> AshGrant.Ceiling.permission_sets(actor, context, grants)
+      |> Enum.map(&group_source(&1, match))
+
+    if Enum.any?(group_sets, &may_mask?(&1, resource)) do
+      Ash.Query.after_action(query, fn _query, results ->
+        {:ok, mask_records(results, group_sets, resource, match)}
+      end)
+    else
+      query
     end
   end
 
@@ -47,24 +65,22 @@ defmodule AshGrant.Preparations.ApplyMasking do
     |> Enum.any?(&(&1.mask not in [nil, []]))
   end
 
-  defp mask_records(results, actor, resource, query) do
-    resolver = AshGrant.Info.resolver(resource)
+  # A record's masked fields come only from the groups these grants open, held or
+  # mask-only (`record_groups/3`), so a set none of whose groups masks a field can
+  # mask nothing on any record.
+  defp may_mask?(%{denied?: true}, _resource), do: false
 
-    context = %{
-      actor: actor,
-      resource: resource,
-      action: query.action,
-      tenant: query.tenant
-    }
+  defp may_mask?(source, resource) do
+    (source.rbac ++ Enum.reject(source.instance, &AshGrant.Permission.deny?/1))
+    |> grant_groups()
+    |> Enum.uniq()
+    |> Enum.flat_map(&resolve_group(resource, &1))
+    |> Enum.any?(fn {_name, resolved} -> map_size(resolved.masked_fields) > 0 end)
+  end
 
-    grants = resolve_permissions(resolver, actor, context)
-    match = match_context(resource, query, actor)
+  defp mask_records([], _group_sets, _resource, _match), do: []
 
-    group_sets =
-      resolver
-      |> AshGrant.Ceiling.permission_sets(actor, context, grants)
-      |> Enum.map(&group_source(&1, match))
-
+  defp mask_records(results, group_sets, resource, match) when is_list(results) do
     {masked, _cache} =
       Enum.map_reduce(results, %{}, fn record, cache ->
         groups_per_set = Enum.map(group_sets, &record_groups(&1, record, match))
