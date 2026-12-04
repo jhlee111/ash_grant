@@ -174,9 +174,9 @@ The owner of the original design made these decisions on 2026-11-26, and they st
 
 ## 6. Roadmap
 
-**Phase 0: done or in review**
+**Phase 0: done**
 
-- D2: instance ids compare as instance-key values on every runtime path ([PR #229](https://github.com/jhlee111/ash_grant/pull/229)). Fixes B4.
+- D2: instance ids compare as instance-key values on every runtime path ([PR #229](https://github.com/jhlee111/ash_grant/pull/229), merged 2026-12-02). Fixes B4.
 
 **Phase 1: no access widening**
 
@@ -198,6 +198,9 @@ The owner of the original design made these decisions on 2026-11-26, and they st
 **Phase 3: 1.0**
 
 - **D5: the records-only, narrowing deny under a new spelling** (A2). It fails closed wherever the scope cannot be evaluated: a create missing the attribute, a generic action, an undeclared scope. It touches the read NOT-filter, write evaluation, the per-row field predicate, `CanPerform`, `Introspect` and the policy test checker.
+  - **The new deny rejects an empty scope.** An empty RBAC scope matches nothing (A3), so a new-spelling deny with no scope would deny nothing. That is easy to write when migrating `!r:*:a:`, or out of habit.
+  - The rejection is a parse error, so it raises as any malformed string does today (`Evaluator` calls `Permission.parse!/1`). A rejected deny is never skipped, because skipping a deny widens access.
+  - `to_v2/1` rewrites `!r:*:a:` with an explicit `always`, which keeps today's meaning. It does the same for an instance deny `!r:id:a:`, whose empty scope already covers the whole record. A `!` deny with a narrower scope (`!r:*:a:own`) comes back `{:ambiguous, reasons}`: today it denies the whole action, and its new-spelling twin would deny only `own`.
 - **D6: a v2 grammar, only if D5 needs a new spelling anyway.**
   - A structured form becomes canonical, with a lossless string rendering and escaped ids. Maps are already accepted.
   - RBAC grants need an explicit scope.
