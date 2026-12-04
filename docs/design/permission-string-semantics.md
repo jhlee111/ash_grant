@@ -169,7 +169,7 @@ The owner of the original design made these decisions on 2026-11-26, and they st
 2. **Fix consistency before changing the grammar** (D1, D2, D3). None of these fixes widens access.
 3. **A deny covers records only, and its scope narrows it.** This is how IAM, Cedar, XACML, Ash `forbid_if` and PostgreSQL RESTRICTIVE policies treat a conditional deny (section 7). A deny that names a field group is rejected, not reinterpreted.
 4. **Field exclusion stays positive.** Use `except:` in the group definition, or a ceiling for "at most these fields, whatever else the actor holds".
-5. **`!` never changes meaning in place.** Narrowing a deny by its scope widens every stored scoped deny, and a stored string must not silently grant more. The narrowing deny therefore ships under a new spelling at 1.0. The existing diagnostics (`:scoped_deny`, `:deny_with_field_group`) find the strings to migrate.
+5. **`!` never changes meaning in place.** Narrowing a deny by its scope widens every stored scoped deny, and a stored string must not silently grant more. The narrowing deny therefore ships under a new spelling at 1.0. The existing diagnostics (`:scoped_deny`, `:deny_with_field_group`) find the strings to migrate. This is the same kind of change as `read*` → `@read` ([issue #126](https://github.com/jhlee111/ash_grant/issues/126)): a new symbol for the new meaning, with the old strings found offline instead of reinterpreted.
 6. **A deny whose scope cannot be evaluated denies the whole action.** This follows XACML's `Indeterminate{D}`, and mirrors how an allow with an undeclared scope authorizes nothing.
 
 ## 6. Roadmap
@@ -197,7 +197,7 @@ The owner of the original design made these decisions on 2026-11-26, and they st
 
 **Phase 3: 1.0**
 
-- **D5: the records-only, narrowing deny under a new spelling** (A2). It fails closed wherever the scope cannot be evaluated: a create missing the attribute, a generic action, an undeclared scope. It touches the read NOT-filter, write evaluation, the per-row field predicate, `CanPerform`, `Introspect` and the policy test checker.
+- **D5: the records-only, narrowing deny under a new spelling** (A2), proposed as a `-` prefix: `-post:*:read:archived` removes archived posts from the read. It fails closed wherever the scope cannot be evaluated: a create missing the attribute, a generic action, an undeclared scope. It touches the read NOT-filter, write evaluation, the per-row field predicate, `CanPerform`, `Introspect` and the policy test checker.
   - **The new deny rejects an empty scope.** An empty RBAC scope matches nothing (A3), so a new-spelling deny with no scope would deny nothing. That is easy to write when migrating `!r:*:a:`, or out of habit.
   - The rejection is a parse error, so it raises as any malformed string does today (`Evaluator` calls `Permission.parse!/1`). A rejected deny is never skipped, because skipping a deny widens access.
   - `to_v2/1` rewrites `!r:*:a:` with an explicit `always`, which keeps today's meaning. It does the same for an instance deny `!r:id:a:`, whose empty scope already covers the whole record. A `!` deny with a narrower scope (`!r:*:a:own`) comes back `{:ambiguous, reasons}`: today it denies the whole action, and its new-spelling twin would deny only `own`.
