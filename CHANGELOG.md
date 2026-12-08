@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A field mask no longer makes every update on the resource non-atomic** ([#233](https://github.com/jhlee111/ash_grant/issues/233)). Once a `field_group` declared `mask`, `AshGrant.Preparations.ApplyMasking` added an `after_action` hook to every read, including for a nil actor and for actors no group masks for. Ash refuses to update atomically through a read query with an `after_action` hook, so every `Ash.update/2` on the resource fell back to the stream strategy, `authorize?: false` included. That strategy rebuilds each changeset from the action's params, so a value set with `Ash.Changeset.force_change_attribute/3` after `for_update` was dropped without an error. The preparation now resolves the actor's grants once and adds the hook only when a field group those grants open masks a field. An actor who is masked still gets the hook, so that actor's updates still use the stream strategy.
+
 ## [0.23.1] - 2026-12-02
 
 ### Fixed
