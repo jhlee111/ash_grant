@@ -144,7 +144,7 @@ Most findings come from an independent code audit of `main` at `62309df`. The F 
 | ID | Finding | Evidence | Fix | Access |
 |---|---|---|---|---|
 | A1 | A field group on a write grant is ignored. `emp:*:*:always:public` limits reads to `public` fields but authorizes writes to any field. The static checker does not flag it | Read | D3: diagnose | Neither |
-| A2 | `!` ignores its scope and field group. `!blog:*:update:own` denies every update | Read; `diagnostics/1` reports `:scoped_deny` and `check/2` reports `:deny_with_field_group` | D5 at 1.0 | Widens (scoped denies stop over-denying) |
+| A2 | `!` ignores its scope and field group. `!blog:*:update:own` denies every update | Read; `diagnostics/1` reports `:scoped_deny` and `check/2` reports `:deny_with_field_group` | D5, before 1.0 | Widens (scoped denies stop over-denying) |
 | A3 | An empty scope means "nothing" on an RBAC grant and "unconditional" on an instance grant | Read; `:empty_rbac_scope` diagnostic | D6 | Neither |
 | A4 | `*` means "any" only in the resource, instance and action segments. As a scope it is undeclared; as a field group it opens nothing | Read | D3 now, D4 for the group segment | Widens if `*` gets a meaning |
 | A5 | Parsing is positional. An id containing `:` shifts every segment (`doc:urn:x:read:` gives action `x`), and whitespace is kept | Read (pinned by tests) | D3 now, D6 for escaping | Neither |
@@ -163,13 +163,13 @@ Most findings come from an independent code audit of `main` at `62309df`. The F 
 
 ## 5. Decisions so far
 
-The owner of the original design made these decisions on 2026-11-26, and they still need co-maintainer review:
+The owner of the original design made these decisions on 2026-11-26. The co-maintainer agreed with the direction on 2026-12-02, and on 2026-12-07 agreed to ship the new deny before 1.0 (decision 5):
 
 1. **Define the meaning first, then make the code match it.** Do not fit the definition to today's code.
 2. **Fix consistency before changing the grammar** (D1, D2, D3). None of these fixes widens access.
 3. **A deny covers records only, and its scope narrows it.** This is how IAM, Cedar, XACML, Ash `forbid_if` and PostgreSQL RESTRICTIVE policies treat a conditional deny (section 7). A deny that names a field group is rejected, not reinterpreted.
 4. **Field exclusion stays positive.** Use `except:` in the group definition, or a ceiling for "at most these fields, whatever else the actor holds".
-5. **`!` never changes meaning in place.** Narrowing a deny by its scope widens every stored scoped deny, and a stored string must not silently grant more. The narrowing deny therefore ships under a new spelling at 1.0. The existing diagnostics (`:scoped_deny`, `:deny_with_field_group`) find the strings to migrate. This is the same kind of change as `read*` → `@read` ([issue #126](https://github.com/jhlee111/ash_grant/issues/126)): a new symbol for the new meaning, with the old strings found offline instead of reinterpreted.
+5. **`!` never changes meaning in place.** Narrowing a deny by its scope widens every stored scoped deny, and a stored string must not silently grant more. The narrowing deny therefore ships under a new spelling, the `-` prefix, before 1.0 and next to `!`, as `@read` shipped next to `read*` in v0.18.0. The existing diagnostics (`:scoped_deny`, `:deny_with_field_group`) find the strings to migrate. This is the same kind of change as `read*` → `@read` ([issue #126](https://github.com/jhlee111/ash_grant/issues/126)): a new symbol for the new meaning, with the old strings found offline instead of reinterpreted.
 6. **A deny whose scope cannot be evaluated denies the whole action.** This follows XACML's `Indeterminate{D}`, and mirrors how an allow with an undeclared scope authorizes nothing.
 
 ## 6. Roadmap
@@ -195,7 +195,7 @@ The owner of the original design made these decisions on 2026-11-26, and they st
 - **Optional: `*` in the field-group segment** opens every declared group.
 - The local spike branch already implements all three (section 9).
 
-**Phase 3: 1.0**
+**Phase 3: the new deny before 1.0, then the grammar at 1.0**
 
 - **D5: the records-only, narrowing deny under a new spelling** (A2), proposed as a `-` prefix: `-post:*:read:archived` removes archived posts from the read. It fails closed wherever the scope cannot be evaluated: a create missing the attribute, a generic action, an undeclared scope. It touches the read NOT-filter, write evaluation, the per-row field predicate, `CanPerform`, `Introspect` and the policy test checker.
   - **The new deny rejects an empty scope.** An empty RBAC scope matches nothing (A3), so a new-spelling deny with no scope would deny nothing. That is easy to write when migrating `!r:*:a:`, or out of habit.
